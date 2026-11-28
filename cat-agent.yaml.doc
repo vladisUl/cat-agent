@@ -21,7 +21,7 @@
 litert:
   # Selects the profile loaded by the LiteRT CORE.
   # Restart the affected CORE (including ./start_litert_core.sh) after changes.
-  active_profile: e2b-wsl3050
+  active_profile: e2b-cpu
 
   # Named LiteRT runtime profiles. Some options (Vision GPU) are experimental.
   # active_profile must reference one of these keys.

@@ -10,8 +10,8 @@ On Radxa, in the same venv used by CORE:
 ```sh
 cd /opt/cat-agent
 git pull --ff-only
-/opt/litert-lm-venv/bin/python3 -m pip install -e '.[mcp]'
-PYTHONPATH=/opt/cat-agent/src /opt/litert-lm-venv/bin/python3 \
+/usr/bin/python3 -m pip install --break-system-packages -e '.[mcp]'
+PYTHONPATH=/opt/cat-agent/src /usr/bin/python3 \
   -m unittest discover -s tests -v
 ```
 
@@ -33,7 +33,7 @@ mcp:
       manager: true
       description: "Небольшой demo MCP, доступный Гене напрямую и агентам."
       transport: stdio
-      command: /opt/litert-lm-venv/bin/python3
+      command: /usr/bin/python3
       args: [/opt/cat-agent/tests/fixtures/mcp_server.py]
       connect_timeout_seconds: 10
       call_timeout_seconds: 30
@@ -188,7 +188,7 @@ through the normal manager/agent path, without invoking a shell command named mc
 For a real HTTP server, start in a separate terminal:
 
 ```sh
-/opt/litert-lm-venv/bin/python3 /opt/cat-agent/tests/fixtures/mcp_server.py --port 8790
+/usr/bin/python3 /opt/cat-agent/tests/fixtures/mcp_server.py --port 8790
 ```
 
 Enable `remote`, restart CORE and ask it to use `mcp:remote:echo`. Stop the demo
@@ -200,6 +200,6 @@ Focused checks (both real SDK transports, no LLM required):
 
 ```sh
 cd /opt/cat-agent
-PYTHONPATH=/opt/cat-agent/src /opt/litert-lm-venv/bin/python3 \
+PYTHONPATH=/opt/cat-agent/src /usr/bin/python3 \
   -m unittest discover -s tests -p 'test_mcp*.py' -v
 ```

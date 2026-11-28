@@ -19,8 +19,8 @@ if [[ -f /opt/cat-agent/.env.openai ]]; then
     set +a
 fi
 
-CONFIG_ENV="$(/opt/litert-lm-venv/bin/python3 -m orchestration.config_env web)"
+CONFIG_ENV="$(/usr/bin/python3 -m orchestration.config_env web)"
 eval "$CONFIG_ENV"
 unset CONFIG_ENV
 
-exec /opt/litert-lm-venv/bin/python3 -m litert_agent.web_gateway
+exec /usr/bin/python3 -m litert_agent.web_gateway

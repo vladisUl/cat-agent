@@ -30,7 +30,7 @@ not the OS `HOME` environment variable.
 
 ```sh
 cd /opt/cat-agent
-PYTHONPATH=/opt/cat-agent/src /opt/litert-lm-venv/bin/python3 \
+PYTHONPATH=/opt/cat-agent/src /usr/bin/python3 \
   -m litert_agent_tools \
   --model /storage/models/litert/gemma-4-E4B-it.litertlm \
   --system-file /opt/prompt/prompts_tools/manager.md \
@@ -93,7 +93,7 @@ CPU-supported .litertlm model. The WSL host must reach the MQTT broker.
 
   cd /opt/cat-agent
   export PYTHONPATH=/opt/cat-agent/src
-  /opt/litert-lm-venv/bin/python3 -m litert_agent_tools \
+  /usr/bin/python3 -m litert_agent_tools \
       --model /storage/models/litert/gemma-4-E4B-it.litertlm \
       --system-file /opt/prompt/prompts_tools/manager.md
 
@@ -105,7 +105,7 @@ while retaining the service warm/response exchange. /exit closes everything.
 ## Tests (do not require LiteRT or MQTT broker)
 
   cd /opt/cat-agent
-  PYTHONPATH=/opt/cat-agent/src /opt/litert-lm-venv/bin/python3 \
+  PYTHONPATH=/opt/cat-agent/src /usr/bin/python3 \
       -m unittest discover -s tests -p 'test_litert_agent_tools*.py' -v
 
 End-to-end native cloning, actual MQTT and KV prefill performance require a
@@ -151,7 +151,7 @@ The standard `native-tool CALL name=shell` appears only for valid commands.
 
 Test command:
 ```sh
-PYTHONPATH=/opt/cat-agent/src /opt/litert-lm-venv/bin/python3 \
+PYTHONPATH=/opt/cat-agent/src /usr/bin/python3 \
   -m litert_agent_tools \
   --model /storage/models/litert/gemma-4-E4B-it.litertlm \
   --system-file /opt/prompt/prompts_tools/manager.md \

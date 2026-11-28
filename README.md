@@ -13,6 +13,27 @@ The current deployment is centered on ARM64 hardware and uses fixed paths such
 as `/opt/cat-agent` and `/opt/model`. Those paths are part of the deployment
 today, not a portability promise.
 
+## System Python deployment (Linux ARM64)
+
+Linux launchers use `/usr/bin/python3` by default; no virtual environment
+is required. Install dependencies into that interpreter, for example on
+Debian/Ubuntu (as root, or with sudo):
+
+```bash
+apt install python3-pip python3-yaml mosquitto-clients
+cd /opt/cat-agent
+/usr/bin/python3 -m pip install --break-system-packages -e '.[litert]'
+/usr/bin/python3 -c 'import yaml, websockets, litert_lm; print("OK")'
+```
+
+On systems with a custom LiteRT-LM build, retain the compatible installed
+build rather than replacing it. The system-wide pip option can modify
+OS-managed Python packages. Optional MCP/voice dependencies must also be
+installed for their respective features. Native CORE can still use an
+explicit `CAT_AGENT_TOOLS_PYTHON` and `CAT_AGENT_NATIVE_CONFIG_PYTHON`.
+The default LiteRT profile is now `e2b-cpu` for ARM64 bring-up; set the actual
+model path and choose another named profile in YAML if needed.
+
 ## Prompt files outside the Git working tree
 
 The single YAML setting `runtime.prompt_root: /opt/prompt` controls both
@@ -22,19 +43,11 @@ The old `query_manager.md` file is no longer loaded by native CORE.
 Prompts are read at CORE startup: edit freely outside `/opt/cat-agent`,
 then restart the affected CORE to reload BASE prompts.
 
-On the target machine, before launching the updated COREs, copy the
-existing checked-in prompts **without overwriting** external edits:
-
-```bash
-install -d /opt/prompt/prompts /opt/prompt/prompts_tools
-cp -an /opt/cat-agent/prompts/. /opt/prompt/prompts/
-cp -an /opt/cat-agent/prompts_tools/. /opt/prompt/prompts_tools/
-```
-
-The repository copies are retained temporarily as migration seeds.
-Once the external files and both COREs are verified, they can be
-removed from Git in a separate cleanup. Details in
-[docs/shared-native-core.md](docs/shared-native-core.md).
+Before starting, provision the external prompt files from the previous
+installation. Production prompts are no longer tracked in Git. Keep existing
+files in `/opt/prompt` intact. LiteRT needs `prompts_tools/manager.md` and the
+agent prompt files specified in `config/native_agents.example.json`.
+Details in [docs/shared-native-core.md](docs/shared-native-core.md).
 
 ## Native LiteRT CORE (October 2026)
 
@@ -306,7 +319,7 @@ See [docs/read-pic.md](docs/read-pic.md) for format, size and backend details.
 MCP support is optional:
 
 ```bash
-/opt/litert-lm-venv/bin/python3 -m pip install -e '.[mcp]'
+/usr/bin/python3 -m pip install --break-system-packages -e '.[mcp]'
 ```
 
 Enabled stdio and Streamable HTTP servers are discovered before the model BASE
@@ -478,7 +491,7 @@ Run the full suite with the Python environment used by the deployment:
 cd /opt/cat-agent
 git pull --ff-only
 
-PYTHONPATH=/opt/cat-agent/src /opt/litert-lm-venv/bin/python3 \
+PYTHONPATH=/opt/cat-agent/src /usr/bin/python3 \
 -m unittest discover -s tests -v
 ```
 

@@ -16,7 +16,7 @@ CORE используют удалённые клиенты, без собств
    ```sh
    cd /opt/cat-agent
    git pull --ff-only
-   PYTHONPATH=/opt/cat-agent/src /opt/litert-lm-venv/bin/python3 \
+   PYTHONPATH=/opt/cat-agent/src /usr/bin/python3 \
      -m unittest discover -s tests -v
    ```
 

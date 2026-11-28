@@ -111,7 +111,7 @@ $py = "E:\radxa\gemma\litert-lm-venv\Scripts\python.exe"
 ```bash
 cd /opt/cat-agent
 git pull --ff-only
-/opt/litert-lm-venv/bin/python3 -m litert_server \
+/usr/bin/python3 -m litert_server \
   --host 0.0.0.0 --port 9379 --config /path/to/server-config.json
 ```
 

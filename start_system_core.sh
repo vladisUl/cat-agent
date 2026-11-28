@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 export PYTHONPATH="${ROOT}/src${PYTHONPATH:+:$PYTHONPATH}"
-PYTHON="${CAT_AGENT_TASK_PYTHON:-/opt/litert-lm-venv/bin/python3}"
+PYTHON="${CAT_AGENT_TASK_PYTHON:-/usr/bin/python3}"
 
 # No arguments run the long-lived service; arguments use its administrative
 # CLI. Both share the same Task SYSTEM socket and configuration.

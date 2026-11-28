@@ -109,7 +109,7 @@ OpenAI-compatible API. Старый LiteRT CORE сохранён в исходн
 `./start_litert_core.sh`. Промежуточная обёртка
 `start_litert_agent_tools.sh` и прежний `start_litert_agent.sh`
 удалены. Внутри launcher напрямую исполняется
-`/opt/litert-lm-venv/bin/python3 -m agent_core_tools`,
+`/usr/bin/python3 -m agent_core_tools`,
 с сохранением `CAT_AGENT_TOOLS_PYTHON` для отладки и тестов.
 
 `systemd/cat-agent-litert.service` также запускает
@@ -125,8 +125,8 @@ OpenAI-compatible API. Старый LiteRT CORE сохранён в исходн
 (`litert.active_profile`), `prompts_tools/manager.md`, 
 `config/native_agents.example.json` и каталог работы `runtime.workspace`.
 Для другой модели можно указать `CAT_AGENT_NATIVE_MODEL_PATH`, для другого
-Python — `CAT_AGENT_TOOLS_PYTHON`. Рабочее Python-окружение WSL:
-`/opt/litert-lm-venv/bin/python3`.
+Python — `CAT_AGENT_TOOLS_PYTHON`. Системный Python по умолчанию: `/usr/bin/python3`. Для конфигуратора
+доступно отдельное переопределение `CAT_AGENT_NATIVE_CONFIG_PYTHON`.
 
 ## Режим готовности облачного CORE
 
@@ -379,7 +379,7 @@ tail -f /var/log/litertlm/cat-agent-litert.log
 ```bash
 cd /opt/cat-agent
 git pull --ff-only
-PYTHONPATH=/opt/cat-agent/src /opt/litert-lm-venv/bin/python3 \
+PYTHONPATH=/opt/cat-agent/src /usr/bin/python3 \
   -m unittest discover -s tests -v
 ```
 

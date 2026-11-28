@@ -4,17 +4,26 @@
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT"
 export PYTHONPATH="${ROOT}/src${PYTHONPATH:+:$PYTHONPATH}"
+export CAT_AGENT_CONFIG="${CAT_AGENT_CONFIG:-${ROOT}/cat-agent.yaml}"
 
-# The existing configuration parser is installed in the legacy venv;
-# native LiteRT venv need not have PyYAML installed.
-CONFIG_PYTHON="${CAT_AGENT_NATIVE_CONFIG_PYTHON:-/opt/litert-lm-venv/bin/python3}"
-if ! CONFIG_ENV="$("$CONFIG_PYTHON" -m orchestration.config_env litert)"; then
+# System Python by default; optional explicit interpreter overrides remain.
+NATIVE_PYTHON="${CAT_AGENT_TOOLS_PYTHON:-/usr/bin/python3}"
+CONFIG_PYTHON="${CAT_AGENT_NATIVE_CONFIG_PYTHON:-$NATIVE_PYTHON}"
+# Do not accept a stale prompt directory inherited from another deployment.
+unset CAT_AGENT_PROMPTS_TOOLS_DIR
+if ! CONFIG_ENV="$(PYTHONPATH="${ROOT}/src" "$CONFIG_PYTHON" -m orchestration.config_env litert)"; then
     echo "Cannot load active LiteRT profile from cat-agent.yaml" >&2
     exit 2
 fi
 eval "$CONFIG_ENV"
 unset CONFIG_ENV
+if [[ -z "${CAT_AGENT_PROMPTS_TOOLS_DIR:-}" && -z "${CAT_AGENT_NATIVE_MANAGER_PROMPT:-}" ]]; then
+    echo "Native CORE: config exporter did not set CAT_AGENT_PROMPTS_TOOLS_DIR." >&2
+    echo "Check $CAT_AGENT_CONFIG and $ROOT/src/orchestration/config_env.py using $CONFIG_PYTHON." >&2
+    exit 2
+fi
 
 # Honor the active CPU/GPU model profile. Unsupported backends fail explicitly.
 BACKEND="${LITERT_AGENT_BACKEND:-cpu}"
@@ -51,7 +60,7 @@ if [[ "$BACKEND" == "gpu" && -n "${VK_DRIVER_FILES:-}" ]]; then
 fi
 
 MODEL="${CAT_AGENT_NATIVE_MODEL_PATH:-${LITERT_AGENT_MODEL_PATH:-}}"
-PROMPT="${CAT_AGENT_NATIVE_MANAGER_PROMPT:-${CAT_AGENT_PROMPTS_TOOLS_DIR:?Missing prompts_tools dir from YAML}/manager.md}"
+PROMPT="${CAT_AGENT_NATIVE_MANAGER_PROMPT:-${CAT_AGENT_PROMPTS_TOOLS_DIR:-}/manager.md}"
 AGENTS="${CAT_AGENT_NATIVE_AGENT_CONFIG:-${ROOT}/config/native_agents.example.json}"
 WORKSPACE="${CAT_AGENT_NATIVE_SHELL_CWD:-${CAT_AGENT_WORKSPACE:-/opt/model}}"
 CORE_SOCKET="${CAT_AGENT_NATIVE_CORE_SOCKET:-/run/cat-agent/litert-tools.sock}"
@@ -62,7 +71,11 @@ for entry in "model:$MODEL" "prompt:$PROMPT" "agents:$AGENTS"; do
     path="${entry#*:}"
     if [[ ! -f "$path" ]]; then
         echo "Native CORE $label file missing: $path" >&2
-        echo "Use CAT_AGENT_NATIVE_MODEL_PATH or update litert.active_profile in cat-agent.yaml." >&2
+        case "$label" in
+            model) echo "Use CAT_AGENT_NATIVE_MODEL_PATH or update litert.active_profile in $CAT_AGENT_CONFIG." >&2 ;;
+            prompt) echo "Check runtime.prompt_root in $CAT_AGENT_CONFIG or CAT_AGENT_NATIVE_MANAGER_PROMPT." >&2 ;;
+            agents) echo "Check CAT_AGENT_NATIVE_AGENT_CONFIG." >&2 ;;
+        esac
         exit 2
     fi
 done
@@ -112,5 +125,4 @@ fi
 
 # No second TASK SYSTEM; native worker registers as executor=litert on the
 # existing service. Old OpenAI CORE keeps executor=openai and its own socket.
-NATIVE_PYTHON="${CAT_AGENT_TOOLS_PYTHON:-/opt/litert-lm-venv/bin/python3}"
 exec "$NATIVE_PYTHON" -m agent_core_tools "${args[@]}"
