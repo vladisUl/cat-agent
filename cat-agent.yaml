@@ -8,7 +8,7 @@ litert:
     temperature: 0.0
     top_p: 1.0
   command_dir: /opt/model/bin
-  active_profile: e2b-cpu
+  active_profile: e4b
 
   profiles:
     # Verified text-only GPU path previously used the smaller -gpu.litertlm file.
@@ -47,7 +47,7 @@ litert:
       ynnpack: true
 
 openai:
-  active_profile: cloud
+  active_profile: zai
 
   profiles:
     cloud:
