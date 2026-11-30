@@ -4,6 +4,7 @@ from array import array
 import math
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -63,6 +64,21 @@ def play_wake_beep() -> None:
     )
 
 
+def normalize_tts_text(text: str) -> str:
+    """Remove common Markdown from a speech fragment, not the model reply."""
+    # Keep the spoken label, not the URL or image syntax.
+    text = re.sub(r"!?\[([^\]\n]+)\]\((?:[^()\n]|\([^()\n]*\))*\)", r"\1", text)
+    # Remove code-fence lines (including their optional language identifier).
+    text = re.sub(r"(?m)^[ \t]*(?:`{3,}|~{3,})[ \t]*[\w.+#-]*[ \t]*$", "", text)
+    text = re.sub(r"(?m)^[ \t]*(?:#{1,6}[ \t]+|>[ \t]*|[-+][ \t]+)", "", text)
+    text = re.sub(r"(?m)^[ \t]*(?:-{3,}|_{3,})[ \t]*$", "", text)
+    # Preserve underscores inside identifiers such as sample_rate.
+    text = re.sub(r"(?<!\w)_{1,2}(?=\S)|(?<=\S)_{1,2}(?!\w)", "", text)
+    # Paired markers can straddle independently queued speech fragments.
+    text = re.sub(r"\*+|`+|~{2,}", "", text)
+    return " ".join(text.split())
+
+
 class StreamingTTSPlayer:
     """Stream Piper fragments through one persistent aplay process."""
 
@@ -85,7 +101,7 @@ class StreamingTTSPlayer:
         self._thread.start()
 
     def submit(self, text: str) -> None:
-        fragment = " ".join(text.split())
+        fragment = normalize_tts_text(text)
         if fragment:
             self._queue.put(fragment)
 
