@@ -112,6 +112,12 @@ voice:
     - гена
   no_command_timeout: 7
   max_command_seconds: 20
+  tts:
+    backend: silero
+    silero_model: /opt/silero/v5_6_ru.pt
+    silero_speaker: baya
+    silero_sample_rate: 24000
+    silero_threads: 2
 
 logging:
   level: INFO

@@ -14,7 +14,7 @@ import wave
 
 from .core_server import DEFAULT_CORE_SOCKET
 from .voice_stream import ManagerVoiceStream, TextFragmenter
-from .voice_tts import StreamingTTSPlayer, play_chat_timeout_beep, play_wake_beep
+from .voice_tts import SileroVoice, StreamingTTSPlayer, play_chat_timeout_beep, play_wake_beep
 
 
 VOSK_MODEL_PATH = Path(
@@ -124,13 +124,13 @@ class VoiceTurnResult:
     chat_open: bool = False
 
 
-def _run_core_voice_turn(user_text: str, piper_voice: Any) -> VoiceTurnResult:
+def _run_core_voice_turn(user_text: str, tts_voice: Any) -> VoiceTurnResult:
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     reader = None
     started = time.monotonic()
     stream = ManagerVoiceStream()
     fragmenter = TextFragmenter()
-    speaker = StreamingTTSPlayer(piper_voice, started)
+    speaker = StreamingTTSPlayer(tts_voice, started)
     speaker_started = False
     streamed_visible = False
 
@@ -248,7 +248,7 @@ def _run_loop(
     vosk_module: Any,
     vosk_model: Any,
     gigaam_model: Any,
-    piper_voice: Any,
+    tts_voice: Any,
 ) -> None:
     wake_recognizer = _make_wake_recognizer(vosk_module, vosk_model)
     command_recognizer: Any | None = None
@@ -391,7 +391,7 @@ def _run_loop(
                 except Exception as exc:
                     print(f"CHAT_TIMEOUT_BEEP_ERROR: {type(exc).__name__}: {exc}")
                 try:
-                    turn = _run_core_voice_turn("/voice-timeout", piper_voice)
+                    turn = _run_core_voice_turn("/voice-timeout", tts_voice)
                     if turn.chat_open:
                         raise RuntimeError("CORE did not close the voice chat")
                 except Exception as exc:
@@ -410,7 +410,7 @@ def _run_loop(
                 try:
                     user_text = _transcribe_command(gigaam_model, COMMAND_WAV_PATH)
                     if user_text:
-                        turn = _run_core_voice_turn(user_text, piper_voice)
+                        turn = _run_core_voice_turn(user_text, tts_voice)
                         chat_open = turn.chat_open
                     else:
                         print("SKIP_CORE: GigaAM вернула пустой текст")
@@ -442,14 +442,37 @@ def _run_loop(
         pcm.close()
 
 
+def _load_tts_voice() -> Any:
+    backend = os.environ.get("CAT_AGENT_TTS_BACKEND", "piper")
+    if backend == "piper":
+        from piper import PiperVoice
+
+        _require_path(PIPER_MODEL_PATH, "Модель Piper")
+        started = time.monotonic()
+        print(f"INIT_PIPER: {PIPER_MODEL_PATH}...")
+        voice = PiperVoice.load(str(PIPER_MODEL_PATH))
+        print(f"PIPER_READY: {time.monotonic() - started:.3f} с")
+        return voice
+    if backend == "silero":
+        model_path = Path(os.environ.get("CAT_AGENT_SILERO_MODEL", "/opt/silero/v5_6_ru.pt"))
+        speaker = os.environ.get("CAT_AGENT_SILERO_SPEAKER", "baya")
+        sample_rate = int(os.environ.get("CAT_AGENT_SILERO_SAMPLE_RATE", "24000"))
+        threads = int(os.environ.get("CAT_AGENT_SILERO_THREADS", "2"))
+        _require_path(model_path, "Модель Silero")
+        started = time.monotonic()
+        print(f"INIT_SILERO: {model_path}, {speaker}, {sample_rate} Hz, threads={threads}")
+        voice = SileroVoice.load(model_path, speaker=speaker, sample_rate=sample_rate, threads=threads)
+        print(f"SILERO_READY: {time.monotonic() - started:.3f} с (including warmup)")
+        return voice
+    raise ValueError(f"Unknown TTS backend: {backend!r}")
+
+
 def main() -> None:
     import alsaaudio
     import gigaam
     import vosk
-    from piper import PiperVoice
 
     _require_path(VOSK_MODEL_PATH, "Модель Vosk")
-    _require_path(PIPER_MODEL_PATH, "Модель Piper")
     if shutil.which("aplay") is None:
         raise FileNotFoundError("Команда aplay не найдена")
 
@@ -465,10 +488,7 @@ def main() -> None:
     gigaam_model = gigaam.load_model(GIGAAM_MODEL_NAME)
     print(f"GIGAAM_READY: {time.monotonic() - started:.3f} с")
 
-    started = time.monotonic()
-    print("INIT_PIPER: ru_RU-irina-medium...")
-    piper_voice = PiperVoice.load(str(PIPER_MODEL_PATH))
-    print(f"PIPER_READY: {time.monotonic() - started:.3f} с")
+    tts_voice = _load_tts_voice()
 
     print(f"CORE_SOCKET: {CORE_SOCKET}")
     _run_loop(
@@ -476,7 +496,7 @@ def main() -> None:
         vosk,
         vosk_model,
         gigaam_model,
-        piper_voice,
+        tts_voice,
     )
 
 

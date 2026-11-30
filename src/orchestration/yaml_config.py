@@ -168,10 +168,20 @@ class WebConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class VoiceTtsConfig:
+    backend: str = "piper"
+    silero_model: str = "/opt/silero/v5_6_ru.pt"
+    silero_speaker: str = "baya"
+    silero_sample_rate: int = 24000
+    silero_threads: int = 2
+
+
+@dataclass(frozen=True, slots=True)
 class VoiceConfig:
     wake_words: tuple[str, ...]
     no_command_timeout: float
     max_command_seconds: float
+    tts: VoiceTtsConfig = VoiceTtsConfig()
 
 
 @dataclass(frozen=True, slots=True)
@@ -466,9 +476,40 @@ def _parse_web(data: Any) -> WebConfig:
     )
 
 
+def _parse_voice_tts(data: Any) -> VoiceTtsConfig:
+    name = "voice.tts"
+    section = _mapping(data, name)
+    defaults = VoiceTtsConfig()
+    _check_keys(section, name, {
+        "backend", "silero_model", "silero_speaker",
+        "silero_sample_rate", "silero_threads",
+    })
+    settings = {
+        "backend": defaults.backend,
+        "silero_model": defaults.silero_model,
+        "silero_speaker": defaults.silero_speaker,
+        "silero_sample_rate": defaults.silero_sample_rate,
+        "silero_threads": defaults.silero_threads,
+        **section,
+    }
+    backend = _string(settings, "backend", name)
+    if backend not in {"piper", "silero"}:
+        raise ValueError("voice.tts.backend must be piper or silero")
+    sample_rate = _int(settings, "silero_sample_rate", name)
+    if sample_rate not in {8000, 24000, 48000}:
+        raise ValueError("voice.tts.silero_sample_rate must be 8000, 24000 or 48000")
+    return VoiceTtsConfig(
+        backend=backend,
+        silero_model=_string(settings, "silero_model", name),
+        silero_speaker=_string(settings, "silero_speaker", name),
+        silero_sample_rate=sample_rate,
+        silero_threads=_int(settings, "silero_threads", name, minimum=1),
+    )
+
+
 def _parse_voice(data: Any) -> VoiceConfig:
     section = _mapping(data, "voice")
-    _check_keys(section, "voice", {"wake_words", "no_command_timeout", "max_command_seconds"})
+    _check_keys(section, "voice", {"wake_words", "no_command_timeout", "max_command_seconds", "tts"})
     raw_words = section.get("wake_words")
     if not isinstance(raw_words, list) or not raw_words:
         raise ValueError("voice.wake_words must be a non-empty list")
@@ -484,6 +525,7 @@ def _parse_voice(data: Any) -> VoiceConfig:
         wake_words=tuple(words),
         no_command_timeout=_number(section, "no_command_timeout", "voice", minimum=0.1),
         max_command_seconds=_number(section, "max_command_seconds", "voice", minimum=0.1),
+        tts=_parse_voice_tts(section.get("tts", {})),
     )
 
 

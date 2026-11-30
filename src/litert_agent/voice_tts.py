@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from array import array
+from dataclasses import dataclass
 import math
 import os
 import queue
@@ -94,16 +95,71 @@ def normalize_tts_text(text: str) -> str:
     return " ".join(text.split())
 
 
-class StreamingTTSPlayer:
-    """Stream Piper fragments through one persistent aplay process."""
+@dataclass(frozen=True, slots=True)
+class PCMChunk:
+    audio_int16_bytes: bytes
+    sample_rate: int
+    sample_width: int = 2
+    sample_channels: int = 1
 
-    def __init__(self, piper_voice: Any, response_started_at: float) -> None:
-        self._voice = piper_voice
+
+class SileroVoice:
+    """Adapt Silero to the audio chunk interface shared with Piper."""
+
+    def __init__(self, model: Any, torch_module: Any, *, speaker: str,
+                 sample_rate: int, threads: int) -> None:
+        if sample_rate not in {8000, 24000, 48000}:
+            raise ValueError("Unsupported Silero sample rate")
+        if threads < 1:
+            raise ValueError("Silero threads must be positive")
+        self._model = model
+        self._torch = torch_module
+        self.speaker = speaker
+        self.sample_rate = sample_rate
+        self.threads = threads
+
+    @classmethod
+    def load(cls, path, *, speaker: str, sample_rate: int, threads: int):
+        # Only the Silero backend needs this dependency. Load the local,
+        # trusted model package once, and discard one silent warmup result.
+        import torch
+
+        model = torch.package.PackageImporter(str(path)).load_pickle("tts_models", "model")
+        model.to(torch.device("cpu"))
+        voice = cls(model, torch, speaker=speaker, sample_rate=sample_rate, threads=threads)
+        list(voice.synthesize("Готова к работе."))
+        return voice
+
+    def synthesize(self, text: str):
+        # GigaAM uses PyTorch in this same process, but STT and TTS never
+        # overlap. Restore its intra-op thread setting after each fragment.
+        torch = self._torch
+        previous = torch.get_num_threads()
+        if previous != self.threads:
+            torch.set_num_threads(self.threads)
+        try:
+            audio = self._model.apply_tts(
+                text=text, speaker=self.speaker, sample_rate=self.sample_rate,
+            )
+            pcm = (audio.detach().clamp(-1, 1) * 32767).short().cpu().contiguous().numpy()
+            raw = pcm.astype("<i2", copy=False).tobytes()
+        finally:
+            if previous != self.threads:
+                torch.set_num_threads(previous)
+        if raw:
+            yield PCMChunk(raw, self.sample_rate)
+
+
+class StreamingTTSPlayer:
+    """Stream TTS fragments through one persistent aplay process."""
+
+    def __init__(self, tts_voice: Any, response_started_at: float) -> None:
+        self._voice = tts_voice
         self._response_started_at = response_started_at
         self._queue: queue.Queue[object] = queue.Queue()
         self._thread = threading.Thread(
             target=self._worker,
-            name="piper-stream",
+            name="tts-stream",
             daemon=True,
         )
         self._error: BaseException | None = None
@@ -191,7 +247,7 @@ class StreamingTTSPlayer:
 
                     if sample_width != 2:
                         raise RuntimeError(
-                            f"Piper вернул sample_width={sample_width}, ожидалось 2"
+                            f"TTS вернул sample_width={sample_width}, ожидалось 2"
                         )
 
                     if process is None:
@@ -199,7 +255,7 @@ class StreamingTTSPlayer:
                         audio_format = current_format
                     elif current_format != audio_format:
                         raise RuntimeError(
-                            "Piper изменил формат PCM внутри одного ответа: "
+                            "TTS изменил формат PCM внутри одного ответа: "
                             f"{audio_format} -> {current_format}"
                         )
 

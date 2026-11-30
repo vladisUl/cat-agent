@@ -282,6 +282,39 @@ class YamlConfigTest(unittest.TestCase):
         self.assertIn("export CAT_AGENT_NO_COMMAND_TIMEOUT_SECONDS=7.0", exported)
         self.assertIn("export CAT_AGENT_MAX_COMMAND_SECONDS=20.0", exported)
 
+    def test_tts_config_defaults_to_piper_for_legacy_yaml(self) -> None:
+        config = load_app_config(self.config_path)
+        self.assertEqual(config.voice.tts.backend, "piper")
+        self.assertIn("export CAT_AGENT_TTS_BACKEND=piper", self._capture("voice"))
+
+    def test_silero_voice_settings_are_exported(self) -> None:
+        source = yaml.safe_load(self.config_path.read_text())
+        source["voice"]["tts"] = {
+            "backend": "silero",
+            "silero_model": "/opt/silero/v5_6_ru.pt",
+            "silero_speaker": "baya",
+            "silero_sample_rate": 24000,
+            "silero_threads": 2,
+        }
+        self.config_path.write_text(yaml.safe_dump(source))
+        output = self._capture("voice")
+        for setting in (
+            "TTS_BACKEND=silero", "SILERO_MODEL=/opt/silero/v5_6_ru.pt",
+            "SILERO_SPEAKER=baya", "SILERO_SAMPLE_RATE=24000", "SILERO_THREADS=2",
+        ):
+            self.assertIn("export CAT_AGENT_" + setting, output)
+
+    def test_invalid_tts_config_is_rejected(self) -> None:
+        source = yaml.safe_load(self.config_path.read_text())
+        for options in ({"backend": "unknown"}, {"silero_sample_rate": 16000},
+                        {"silero_threads": 0}, {"silero_speaker": ""},
+                        {"unknown": True}):
+            with self.subTest(options=options):
+                source["voice"]["tts"] = options
+                self.config_path.write_text(yaml.safe_dump(source))
+                with self.assertRaises(ValueError):
+                    load_app_config(self.config_path)
+
     def test_unknown_option_is_rejected(self) -> None:
         source = yaml.safe_load((self.config_path).read_text(encoding="utf-8"))
         source["agent"]["manager_max_step"] = 99

@@ -107,6 +107,12 @@ def _export_voice(config: AppConfig) -> None:
     )
     _export("CAT_AGENT_NO_COMMAND_TIMEOUT_SECONDS", config.voice.no_command_timeout)
     _export("CAT_AGENT_MAX_COMMAND_SECONDS", config.voice.max_command_seconds)
+    tts = config.voice.tts
+    _export("CAT_AGENT_TTS_BACKEND", tts.backend)
+    _export("CAT_AGENT_SILERO_MODEL", tts.silero_model)
+    _export("CAT_AGENT_SILERO_SPEAKER", tts.silero_speaker)
+    _export("CAT_AGENT_SILERO_SAMPLE_RATE", tts.silero_sample_rate)
+    _export("CAT_AGENT_SILERO_THREADS", tts.silero_threads)
 
 
 def main(argv: list[str] | None = None) -> int:

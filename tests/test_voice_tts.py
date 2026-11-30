@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
 
 from litert_agent.voice_tts import (
     StreamingTTSPlayer,
+    SileroVoice,
+    PCMChunk,
     normalize_tts_text,
     WAKE_BEEP_FREQUENCY_HZ,
     WAKE_BEEP_SAMPLE_RATE,
@@ -50,6 +52,36 @@ class NormalizeTtsTest(unittest.TestCase):
         self.assertEqual(player._queue.get_nowait(), "Первая часть")
         self.assertEqual(player._queue.get_nowait(), "вторая часть")
         self.assertTrue(player._queue.empty())
+
+
+class SileroVoiceTest(unittest.TestCase):
+    def make_voice(self):
+        torch = Mock()
+        torch.get_num_threads.return_value = 8
+        model = Mock()
+        voice = SileroVoice(model, torch, speaker="baya", sample_rate=24000, threads=2)
+        return voice, model, torch
+
+    def test_synthesis_converts_pcm_and_restores_threads(self):
+        voice, model, torch = self.make_voice()
+        audio = MagicMock()
+        model.apply_tts.return_value = audio
+        array = (audio.detach().clamp(-1, 1) * 32767).short().cpu().contiguous().numpy()
+        array.astype.return_value.tobytes.return_value = b"\x00\x80\xff\x7f"
+        chunks = list(voice.synthesize("Привет!"))
+        self.assertEqual(chunks, [PCMChunk(b"\x00\x80\xff\x7f", 24000)])
+        model.apply_tts.assert_called_once_with(text="Привет!", speaker="baya", sample_rate=24000)
+        array.astype.assert_called_once_with("<i2", copy=False)
+        self.assertEqual([call.args for call in torch.set_num_threads.call_args_list],
+                         [(2,), (8,)])
+
+    def test_synthesis_error_restores_threads(self):
+        voice, model, torch = self.make_voice()
+        model.apply_tts.side_effect = RuntimeError("failed")
+        with self.assertRaisesRegex(RuntimeError, "failed"):
+            list(voice.synthesize("Привет!"))
+        self.assertEqual([call.args for call in torch.set_num_threads.call_args_list],
+                         [(2,), (8,)])
 
 
 class WakeBeepTest(unittest.TestCase):
