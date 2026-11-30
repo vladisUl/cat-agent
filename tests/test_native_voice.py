@@ -89,6 +89,16 @@ class NativeVoiceManagerTests(unittest.TestCase):
         self.assertEqual(self.voice("two")[:2], ("one/two", True))
         self.assertFalse(self.voice("Конец чата")[1])
 
+    def test_voice_timeout_is_silent_and_does_not_change_tui_context(self):
+        self.manager.respond("human", "secret")
+        self.voice("начало чата")
+        self.voice("one")
+        self.assertEqual(self.voice("/voice-timeout"), ("", False, []))
+        self.assertEqual(self.chat.clones[0].history, ["one"])
+        self.assertTrue(self.chat.clones[0].closed)
+        self.assertEqual(self.voice("new")[:2], ("new", False))
+        self.assertEqual(self.chat.human.history, ["secret"])
+
     def test_inactive_voice_discards_chat(self):
         self.voice("чат")
         self.voice("one")

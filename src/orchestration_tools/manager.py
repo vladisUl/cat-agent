@@ -90,6 +90,9 @@ class NativeManager:
         if command in {"чат", "начало чата"}:
             self._voice_chat_open = True
             return ManagerTurn("reply", "Чат открыт."), True
+        if command == "/voice-timeout":
+            self.reset_voice()
+            return ManagerTurn("silent"), False
         if command == "конец чата":
             self.reset_voice()
             return ManagerTurn("reply", "Чат закрыт."), False

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 import errno
 from dataclasses import dataclass
 import json
@@ -13,7 +14,7 @@ import wave
 
 from .core_server import DEFAULT_CORE_SOCKET
 from .voice_stream import ManagerVoiceStream, TextFragmenter
-from .voice_tts import StreamingTTSPlayer, play_wake_beep
+from .voice_tts import StreamingTTSPlayer, play_chat_timeout_beep, play_wake_beep
 
 
 VOSK_MODEL_PATH = Path(
@@ -43,6 +44,8 @@ PERIOD_FRAMES = 800
 ALSA_PERIODS = 8
 NO_COMMAND_TIMEOUT_SECONDS = 7.0
 MAX_COMMAND_SECONDS = 20.0
+CHAT_IDLE_TIMEOUT_SECONDS = 60.0
+CHAT_PREROLL_SECONDS = 2.0
 
 
 def _require_path(path: Path, description: str) -> None:
@@ -258,7 +261,11 @@ def _run_loop(
     command_wav: wave.Wave_write | None = None
     command_started_at = 0.0
     speech_started = False
+    speech_started_at = 0.0
     command_bytes = 0
+    chat_preroll: deque[bytes] = deque(maxlen=max(1, round(
+        CHAT_PREROLL_SECONDS * SAMPLE_RATE / PERIOD_FRAMES
+    )))
 
     try:
         while True:
@@ -304,19 +311,30 @@ def _run_loop(
                 command_wav = _open_command_wav(COMMAND_WAV_PATH)
                 command_started_at = time.monotonic()
                 speech_started = False
+                speech_started_at = 0.0
                 command_bytes = 0
+                chat_preroll.clear()
                 state = "wait_command"
                 continue
 
             assert command_recognizer is not None
             assert command_wav is not None
 
-            command_wav.writeframesraw(data)
-            command_bytes += len(data)
+            # Do not send up to 60 seconds of leading silence to GigaAM.
+            # Retain a short pre-roll so Vosk's speech onset detection does
+            # not cut off the beginning of a chat utterance.
+            waiting_for_chat_speech = chat_open and not speech_started
+            if waiting_for_chat_speech:
+                chat_preroll.append(data)
+            else:
+                command_wav.writeframesraw(data)
+                command_bytes += len(data)
 
             endpoint = command_recognizer.AcceptWaveform(data)
             command_ready = False
             cancelled = False
+            chat_timed_out = False
+            was_speaking = speech_started
 
             if endpoint:
                 full_text = _json_text(command_recognizer.Result(), "text")
@@ -330,12 +348,28 @@ def _run_loop(
                 if partial:
                     speech_started = True
 
-            elapsed = time.monotonic() - command_started_at
-            if not speech_started and elapsed >= NO_COMMAND_TIMEOUT_SECONDS:
-                print(f"NO_COMMAND: {elapsed:.3f} с")
+            now = time.monotonic()
+            if speech_started and not was_speaking:
+                speech_started_at = now
+                if waiting_for_chat_speech:
+                    for block in chat_preroll:
+                        command_wav.writeframesraw(block)
+                        command_bytes += len(block)
+                    chat_preroll.clear()
+
+            elapsed = now - command_started_at
+            idle_limit = CHAT_IDLE_TIMEOUT_SECONDS if chat_open else NO_COMMAND_TIMEOUT_SECONDS
+            if not speech_started and elapsed >= idle_limit:
+                if chat_open:
+                    chat_timed_out = True
+                    print(f"CHAT_TIMEOUT: {elapsed:.3f} с")
+                else:
+                    print(f"NO_COMMAND: {elapsed:.3f} с")
                 cancelled = True
-            elif elapsed >= MAX_COMMAND_SECONDS:
-                print(f"COMMAND_TIMEOUT: {elapsed:.3f} с")
+            elif (speech_started or not chat_open) and (
+                now - speech_started_at if chat_open else elapsed
+            ) >= MAX_COMMAND_SECONDS:
+                print(f"COMMAND_TIMEOUT: {now - speech_started_at if chat_open else elapsed:.3f} с")
                 cancelled = True
 
             if not command_ready and not cancelled:
@@ -345,7 +379,26 @@ def _run_loop(
             command_wav = None
             duration = command_bytes / (SAMPLE_RATE * CHANNELS * SAMPLE_WIDTH_BYTES)
 
-            if cancelled:
+            if chat_timed_out:
+                # The local mode closes immediately. The cue is played before
+                # any scheduler wait, with capture stopped to avoid self-trigger.
+                chat_open = False
+                COMMAND_WAV_PATH.unlink(missing_ok=True)
+                chat_preroll.clear()
+                pcm.close()
+                try:
+                    play_chat_timeout_beep()
+                except Exception as exc:
+                    print(f"CHAT_TIMEOUT_BEEP_ERROR: {type(exc).__name__}: {exc}")
+                try:
+                    turn = _run_core_voice_turn("/voice-timeout", piper_voice)
+                    if turn.chat_open:
+                        raise RuntimeError("CORE did not close the voice chat")
+                except Exception as exc:
+                    print(f"CHAT_RESET_ERROR: {type(exc).__name__}: {exc}")
+                pcm = _open_microphone(alsaaudio_module)
+                print("CHAT_CLOSED: idle timeout")
+            elif cancelled:
                 COMMAND_WAV_PATH.unlink(missing_ok=True)
                 print("CANCELLED")
             else:
@@ -374,7 +427,9 @@ def _run_loop(
                 command_wav = _open_command_wav(COMMAND_WAV_PATH)
                 command_started_at = time.monotonic()
                 speech_started = False
+                speech_started_at = 0.0
                 command_bytes = 0
+                chat_preroll.clear()
                 state = "wait_command"
                 print("CHAT_LISTENING")
             else:

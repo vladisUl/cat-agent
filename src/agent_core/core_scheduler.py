@@ -509,6 +509,14 @@ class CoreScheduler:
             finally:
                 if result.worker.state.value != "FREE":
                     result.worker.sleep_to_base()
+        if item.kind == "user" and item.label == "voice" and item.payload == "/voice-timeout":
+            # A local VOICE control, not a model instruction. Never acquire
+            # a new manager context just to close an already absent chat.
+            runtime = self._contexts.get("voice")
+            if runtime is not None:
+                item.context = runtime
+                runtime.reset_for_new_session()
+            return ManagerTurn("silent", "")
         runtime = self._context(item)
         if item.kind == "user":
             steps = getattr(runtime, "user_message_steps", None)

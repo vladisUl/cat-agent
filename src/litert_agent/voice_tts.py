@@ -21,6 +21,7 @@ WAKE_BEEP_FREQUENCY_HZ = 784.0
 WAKE_BEEP_SECONDS = 0.10
 WAKE_BEEP_SAMPLE_RATE = 24_000
 WAKE_BEEP_AMPLITUDE = 0.12
+CHAT_TIMEOUT_BEEP_GAP_SECONDS = 0.10
 
 
 def _wake_beep_pcm() -> bytes:
@@ -60,6 +61,20 @@ def play_wake_beep() -> None:
     subprocess.run(
         _wake_aplay_command(),
         input=_wake_beep_pcm(),
+        check=True,
+    )
+
+
+def _chat_timeout_beep_pcm() -> bytes:
+    beep = _wake_beep_pcm()
+    gap = b"\x00" * (2 * round(WAKE_BEEP_SAMPLE_RATE * CHAT_TIMEOUT_BEEP_GAP_SECONDS))
+    return gap.join((beep, beep, beep))
+
+
+def play_chat_timeout_beep() -> None:
+    subprocess.run(
+        _wake_aplay_command(),
+        input=_chat_timeout_beep_pcm(),
         check=True,
     )
 

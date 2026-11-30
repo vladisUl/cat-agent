@@ -11,6 +11,9 @@ from litert_agent.voice_tts import (
     WAKE_BEEP_SAMPLE_RATE,
     WAKE_BEEP_SECONDS,
     _wake_beep_pcm,
+    _chat_timeout_beep_pcm,
+    CHAT_TIMEOUT_BEEP_GAP_SECONDS,
+    play_chat_timeout_beep,
     play_wake_beep,
 )
 
@@ -58,6 +61,16 @@ class WakeBeepTest(unittest.TestCase):
         self.assertNotEqual(pcm, b"\x00" * len(pcm))
         self.assertEqual(WAKE_BEEP_FREQUENCY_HZ, 784.0)
         self.assertEqual(WAKE_BEEP_SECONDS, 0.10)
+
+    @patch("litert_agent.voice_tts.subprocess.run")
+    def test_chat_timeout_plays_three_identical_beeps_with_silent_gaps(self, run_mock):
+        beep = _wake_beep_pcm()
+        gap = b"\x00" * (2 * round(WAKE_BEEP_SAMPLE_RATE * CHAT_TIMEOUT_BEEP_GAP_SECONDS))
+        expected = beep + gap + beep + gap + beep
+        self.assertEqual(_chat_timeout_beep_pcm(), expected)
+        play_chat_timeout_beep()
+        run_mock.assert_called_once()
+        self.assertEqual(run_mock.call_args.kwargs["input"], expected)
 
     @patch("litert_agent.voice_tts.subprocess.run")
     def test_playback_uses_one_aplay_call(self, run_mock) -> None:
