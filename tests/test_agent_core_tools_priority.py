@@ -43,6 +43,27 @@ class SchedulerTests(unittest.TestCase):
             "background2", "background3",
         ])
 
+    def test_voice_precedes_waiting_human_without_interrupting_active_model(self):
+        scheduler = PriorityScheduler()
+        self.addCleanup(scheduler.close)
+        entered, resume, done = threading.Event(), threading.Event(), threading.Event()
+        self.addCleanup(resume.set)
+        order = []
+
+        def running():
+            order.append("running")
+            entered.set()
+            resume.wait(3)
+
+        scheduler.submit("background", running)
+        self.assertTrue(entered.wait(2))
+        scheduler.submit("human", lambda: (order.append("human"), done.set()))
+        scheduler.submit("voice", lambda: order.append("voice"))
+        self.assertEqual(order, ["running"])
+        resume.set()
+        self.assertTrue(done.wait(2))
+        self.assertEqual(order, ["running", "voice", "human"])
+
     def test_control_reset_first_and_admission_boundary(self):
         scheduler = PriorityScheduler(max_pending=1)
         self.addCleanup(scheduler.close)

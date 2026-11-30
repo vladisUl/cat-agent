@@ -250,6 +250,29 @@ class ConversationTests(unittest.TestCase):
         self.assertIn("служебный вход warm", prompt)
         self.assertIn("без обращения к инструментам", prompt)
 
+    def test_voice_stream_uses_independent_clone_and_only_assistant_text(self):
+        engine = StubEngine()
+        with NativeConversationChat(engine, "TEMP PROMPT", []) as chat:
+            voice = chat.fork_dialogue()
+            try:
+                chunks = [
+                    {"role": "assistant", "content": [{"type": "text", "text": "Первая. "}]},
+                    {"role": "tool", "content": [{"type": "text", "text": "secret"}]},
+                    {"role": "assistant", "tool_calls": [{"function": {"name": "tool"}}]},
+                    {"role": "assistant", "channels": {"analysis": "hidden"},
+                     "content": [{"type": "text", "text": "Вторая."}]},
+                ]
+                fragments = []
+                with patch.object(voice, "send_message_async", create=True, return_value=iter(chunks)) as send:
+                    self.assertEqual(chat.ask("voice", conversation=voice, on_chunk=fragments.append),
+                                     "Первая. Вторая.")
+                    send.assert_called_once_with("voice")
+                self.assertEqual(fragments, ["Первая. ", "Вторая."])
+                self.assertEqual(chat._working.calls, ["warm"])
+                self.assertFalse(chat._tool_ledger.active)
+            finally:
+                voice.close()
+
     def test_base_clone_reset_history_and_cleanup(self):
         engine = StubEngine()
         with NativeConversationChat(engine, "TEMP PROMPT", ["tool"]) as chat:

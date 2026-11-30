@@ -52,7 +52,8 @@ litert
 ./start_voice.sh litert
 ```
 
-Допустимы только `litert` и `openai`. Неизвестное имя или больше одного
+Для TUI/WEB допустимы только `litert` и `openai`; VOICE принимает также `litert-tools`.
+Неизвестное имя или больше одного
 аргумента считаются ошибкой.
 
 Явный выбор задаёт:
@@ -127,9 +128,29 @@ Shared TASK SYSTEM:  /run/cat-agent/tasks.sock
 Старый `./start_tui.sh litert` **не переключается** на native CORE:
 он продолжает обращаться к прежнему LiteRT-порту
 `/run/cat-agent/litert.sock`. Старый `litert_agent.main` больше не стартует штатным скриптом или
-systemd-службой. Стандартные `start_tui.sh`, Web и Voice пока используют
-прежний IPC и **не** совместимы с `litert-tools.sock`. Для native CORE
-используйте `start_tui_tools.sh`. Автовыбор через старые интерфейсы
-сам по себе не переключает их на новый протокол.
+systemd-службой. Стандартные `start_tui.sh` и Web пока используют прежний IPC;
+для native CORE используйте `start_tui_tools.sh`.
+
+VOICE поддерживает оба CORE:
+
+```sh
+./start_voice.sh litert
+./start_voice.sh litert-tools
+./start_voice.sh openai
+```
+
+Оба варианта LiteRT направляют голосовой интерфейс в native socket.
+Автоматический выбор сохраняет приоритет READY OpenAI, затем LiteRT;
+для LiteRT VOICE также выбирает native socket. Явный
+`CAT_AGENT_CORE_SOCKET` по-прежнему имеет высший приоритет, в том числе
+для диагностики старого `litert.sock`.
+
+VOICE Native CORE использует отдельный клон прогретого BASE и общий
+последовательный scheduler. Потоковые сообщения `voice_chunk` содержат
+только текст ответа; native tools и AGENT остаются на стороне CORE.
+Обычный запрос не сохраняет голосовой контекст, команды «чат» и
+«конец чата» включают и выключают многоходовой режим. Голосовые запросы
+приоритетнее ожидающих человеческих и фоновых задач, но не прерывают
+уже выполняющийся нативный вызов. TUI/WEB-контекст не изменяется.
 
 Полная схема, ограничения и команды: [shared-native-core.md](shared-native-core.md).

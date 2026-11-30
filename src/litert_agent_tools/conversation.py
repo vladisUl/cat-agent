@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from functools import wraps
 from pathlib import Path
 import logging
@@ -280,30 +280,51 @@ class NativeConversationChat:
         guard.conversation = conversation
         conversation.tool_event_handler = guard
 
-    def ask(self, question: str) -> str:
-        if self._closed or self._working is None:
+    def ask(
+        self, question: str, *, conversation=None,
+        on_chunk: Callable[[str], None] | None = None,
+    ) -> str:
+        # The same guard, ledger and native tool loop apply to a separate VOICE
+        # BASE clone. CORE serializes every use of these shared resources.
+        working = self._working if conversation is None else conversation
+        if self._closed or working is None:
             raise RuntimeError("Conversation is closed")
         if not question.strip():
             raise ValueError("Question must not be empty")
         _validate_user_text(question)
-        before = _kv_tokens(self._working)
+        before = _kv_tokens(working)
         started = time.monotonic()
         ledger = self._tool_ledger
         ledger.calls = 0
         ledger.status_code = 0
         ledger.active = True
-        self._working.tool_event_handler.reset()
+        working.tool_event_handler.reset()
         try:
             message = (
                 native_picture_message(question, self._picture_root)
                 if self._picture_root is not None else question
             )
-            result = self._working.send_message(message)
+            if on_chunk is None:
+                result = working.send_message(message)
+            else:
+                # The public streaming API performs automatic native tool
+                # calls on the consuming thread. Never repeat a request with
+                # send_message() if streaming fails: tools may have run.
+                parts = []
+                for chunk in working.send_message_async(message):
+                    if isinstance(chunk, Mapping):
+                        if chunk.get("role", "assistant") != "assistant" or chunk.get("tool_calls"):
+                            continue
+                    fragment = response_text(chunk)
+                    if fragment:
+                        parts.append(fragment)
+                        on_chunk(fragment)
+                result = {"role": "assistant", "content": "".join(parts)}
         finally:
             ledger.active = False
-        after = _kv_tokens(self._working)
-        last_prefill = _last_prefill_tokens(self._working)
-        last_decode = _last_decode_tokens(self._working)
+        after = _kv_tokens(working)
+        last_prefill = _last_prefill_tokens(working)
+        last_decode = _last_decode_tokens(working)
         LOGGER.info(
             "native-conversation TURN kv_before=%s kv_after=%s "
             "last_prefill_tokens=%s last_decode_tokens=%s "
@@ -327,8 +348,8 @@ class NativeConversationChat:
                     "native-conversation EMPTY-NO-TOOL "
                     "last_decode_tokens=%s working_tools=%s base_tools=%s "
                     "automatic_tool_calling=%s",
-                    last_decode, names(self._working), names(self._base),
-                    getattr(self._working, "automatic_tool_calling", None),
+                    last_decode, names(working), names(self._base),
+                    getattr(working, "automatic_tool_calling", None),
                 )
         return text
 

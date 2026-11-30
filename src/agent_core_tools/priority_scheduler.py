@@ -14,7 +14,7 @@ from typing import Callable
 
 LOGGER = logging.getLogger(__name__)
 
-PRIORITIES = {"control": -10, "human": 0, "hardware": 10, "background": 20}
+PRIORITIES = {"control": -10, "voice": -5, "human": 0, "hardware": 10, "background": 20}
 
 
 class QueueFullError(RuntimeError):
@@ -68,7 +68,7 @@ class PriorityScheduler:
                 "pending": len(self._queue),
                 "label": self._active or "",
                 "queued_by_priority": {
-                    k: counts[k] for k in ("human", "hardware", "background", "control")
+                    k: counts[k] for k in ("voice", "human", "hardware", "background", "control")
                 },
             }
 

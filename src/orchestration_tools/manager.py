@@ -28,6 +28,8 @@ class NativeManager:
         self.model_name = model_name
         self.backend_name = backend_name.upper()
         self._closed = False
+        self._voice_conversation = None
+        self._voice_chat_open = False
         self.agents = agents if agents is not None else AgentPool([])
         self.delegations = delegations
         self.task_controller = task_controller
@@ -63,8 +65,84 @@ class NativeManager:
                 self.chat, "working_kv_tokens", self.base_kv_tokens,
             )
 
+    def reset_voice(self) -> None:
+        conversation, self._voice_conversation = self._voice_conversation, None
+        self._voice_chat_open = False
+        if conversation is not None:
+            conversation.close()
+
+    def respond_voice(
+        self, text: str, is_session_active: Callable[[], bool],
+        on_chunk: Callable[[str], None],
+    ) -> tuple[ManagerTurn, bool]:
+        """Run VOICE on its own BASE clone, never on a TUI/WEB dialogue.
+
+        A voice socket is per utterance. Explicit chat mode keeps the clone
+        between successful utterances; otherwise each turn starts at BASE.
+        The scheduler owns all native model operations, including cleanup.
+        """
+        if self._closed:
+            raise RuntimeError("Manager is closed")
+        if not is_session_active():
+            self.reset_voice()
+            return ManagerTurn("silent"), False
+        command = text.strip().casefold().rstrip(".!?").strip()
+        if command == "чат":
+            self._voice_chat_open = True
+            return ManagerTurn("reply", "Чат открыт."), True
+        if command == "конец чата":
+            self.reset_voice()
+            return ManagerTurn("reply", "Чат закрыт."), False
+        if command == "/new":
+            was_open = self._voice_chat_open
+            self.reset_voice()
+            self._voice_chat_open = was_open
+            return ManagerTurn("reply", "Контекст голосового чата сброшен."), was_open
+
+        active_token = TURN_ACTIVE.set(is_session_active)
+        budget_token = TURN_BUDGET.set({})
+        try:
+            if self._voice_conversation is None:
+                self._voice_conversation = self.chat.fork_dialogue()
+
+            # An agent handoff may produce multiple manager decodes. Keep
+            # their human-facing text in order, never speak tool JSON.
+            emitted = []
+            def ask(message: str) -> str:
+                first = True
+                def chunk(fragment: str) -> None:
+                    nonlocal first
+                    if not is_session_active():
+                        return
+                    if first and emitted:
+                        emitted.append("\n")
+                        on_chunk("\n")
+                    first = False
+                    emitted.append(fragment)
+                    on_chunk(fragment)
+                return self.chat.ask(
+                    message, conversation=self._voice_conversation, on_chunk=chunk,
+                )
+
+            turn = self._respond_turn("voice", text, is_session_active, ask=ask)
+            if not is_session_active() or turn.kind == "error":
+                self.reset_voice()
+                return turn, False
+            if turn.kind == "reply" and emitted:
+                turn = ManagerTurn("reply", "".join(emitted))
+            if not self._voice_chat_open:
+                self.reset_voice()
+            return turn, self._voice_chat_open
+        except BaseException:
+            self.reset_voice()
+            raise
+        finally:
+            TURN_ACTIVE.reset(active_token)
+            TURN_BUDGET.reset(budget_token)
+
     def _respond_turn(
         self, session_id: str, text: str, is_session_active: Callable[[], bool],
+        *, ask: Callable[[str], str] | None = None,
     ) -> ManagerTurn:
         """Run manager -> agent -> manager sequentially on the CORE model worker.
 
@@ -79,17 +157,18 @@ class NativeManager:
             self.chat.new_dialogue()
             LOGGER.info("Native manager /new; working conversation reset to BASE")
             return ManagerTurn("reply", "Контекст MANAGER сброшен до BASE.")
+        ask = self.chat.ask if ask is None else ask
         broker = self.delegations
         task_controller = self.task_controller
         if broker is None and task_controller is None:
-            answer = self.chat.ask(text)
+            answer = ask(text)
             return ManagerTurn("reply", answer) if answer.strip() else ManagerTurn("silent")
         if broker is not None:
             broker.begin_turn()
         if task_controller is not None:
             task_controller.begin_turn()
         try:
-            answer = self.chat.ask(text)
+            answer = ask(text)
             while broker is not None and (pending := broker.take_pending()):
                 if not is_session_active():
                     LOGGER.info("Native delegation skipped after client release")
@@ -135,7 +214,7 @@ class NativeManager:
                 )
                 LOGGER.info("native-delegation REPORT to manager count=%d", len(results))
                 LOGGER.info("SYSTEM -> MANAGER %r", payload)
-                answer = self.chat.ask(payload)
+                answer = ask(payload)
             return ManagerTurn("reply", answer) if answer.strip() else ManagerTurn("silent")
         finally:
             if task_controller is not None:
@@ -177,7 +256,10 @@ class NativeManager:
             self.agents.close()
         finally:
             try:
-                self.chat.close()
+                try:
+                    self.reset_voice()
+                finally:
+                    self.chat.close()
             finally:
                 try:
                     self.engine.close()

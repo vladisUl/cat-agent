@@ -107,6 +107,7 @@ class CoreServer:
         self._close_lock = threading.RLock()
         self._clients: dict[_Client, threading.Thread] = {}
         self._human: _Client | None = None
+        self._voice: _Client | None = None
         self._firebase_sender = FirebasePushSender()
         self.outbox = NotificationOutbox(
             outbox_path or Path(os.getenv('CAT_AGENT_OUTBOX', '/var/lib/cat-agent/outbox.sqlite3')),
@@ -416,6 +417,93 @@ class CoreServer:
         finally:
             LOGGER.info("native-scheduler HUMAN FINISH id=%s agent=%s",
                         request_id, agent_id)
+
+    def _submit_voice(self, client: _Client, message: dict[str, Any]) -> None:
+        text = message.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("voice text must be nonempty")
+        text.encode("utf-8", errors="strict")
+        name = message.get("client", "voice")
+        if not isinstance(name, str):
+            raise ValueError("client must be a string")
+        with self._lock:
+            if self._manager is None or not callable(getattr(self._manager, "respond_voice", None)):
+                client.send({"type": "error", "error": "voice is not available in stage 1"})
+                return
+            if self._voice is not None or self._human is client:
+                client.send({"type": "busy", "owner": self._voice.name if self._voice else client.name})
+                return
+            client.name = name.strip() or "voice"
+            self._voice = client
+            request_id = uuid.uuid4().hex
+            try:
+                self._scheduler.submit(
+                    "voice", lambda: self._voice_worker(client, request_id, text),
+                )
+            except (QueueFullError, RuntimeError) as exc:
+                self._voice = None
+                client.send({"type": "error", "error": str(exc)})
+                return
+            client.send({"type": "voice_accepted", "request_id": request_id,
+                         "session_id": client.session_id, "client": client.name})
+
+    def _voice_worker(self, client: _Client, request_id: str, text: str) -> None:
+        delivery_failed = False
+        completed = False
+
+        def active() -> bool:
+            with self._lock:
+                return (not delivery_failed and not self._stop.is_set()
+                        and self._voice is client and client in self._clients)
+
+        def emit(fragment: str) -> None:
+            nonlocal delivery_failed
+            with self._lock:
+                if not active():
+                    return
+                try:
+                    client.send({"type": "voice_chunk", "request_id": request_id,
+                                 "text": fragment})
+                except OSError:
+                    delivery_failed = True
+                    client.close()
+                    # Keep consuming the native iterator until it exits;
+                    # guard rejects subsequent tool work after disconnect.
+
+        try:
+            if not active():
+                return
+            LOGGER.info("VOICE -> MANAGER %r id=%s", text, request_id)
+            try:
+                turn, chat_open = self._manager.respond_voice(text, active, emit)
+            except Exception as exc:
+                LOGGER.exception("Native VOICE failed id=%s", request_id)
+                with self._lock:
+                    if active():
+                        client.send({"type": "error", "request_id": request_id, "error": str(exc)})
+                return
+            with self._lock:
+                if not active():
+                    return
+                if turn.kind == "error":
+                    client.send({"type": "error", "request_id": request_id, "error": turn.text})
+                    return
+                LOGGER.info("MANAGER -> VOICE kind=%s text=%r", turn.kind, turn.text)
+                client.send({"type": "completed", "request_id": request_id,
+                             "session_id": client.session_id, "kind": turn.kind,
+                             "text": turn.text, "chat_open": bool(chat_open)})
+                completed = True
+                self._voice = None
+        except OSError:
+            LOGGER.info("VOICE disconnected id=%s", request_id)
+        finally:
+            try:
+                if not completed:
+                    self._manager.reset_voice()
+            finally:
+                with self._lock:
+                    if self._voice is client:
+                        self._voice = None
 
     def _finish_background(self, job: _BackgroundJob, state: str, result: str = "") -> None:
         """Move an active job into a bounded per-session terminal ledger.
@@ -760,13 +848,16 @@ class CoreServer:
                 owner = self._human.name if self._human else None
             client.send({"type": "session", "owner": owner})
             return
+        if message_type == "voice":
+            self._submit_voice(client, message)
+            return
         if message_type == "acquire":
             name = message.get("client", "unknown")
             if not isinstance(name, str):
                 raise ValueError("client must be a string")
             name = name.strip() or "unknown"
             with self._lock:
-                acquired = self._human is None or self._human is client
+                acquired = self._voice is not client and (self._human is None or self._human is client)
                 if acquired:
                     if self._human is not client:
                         client.epoch += 1
@@ -934,7 +1025,7 @@ class CoreServer:
                         "session_id": client.session_id,
                     })
             return
-        # Voice, events, TASK SYSTEM and fallback channels are not connected.
+        # Unsupported legacy message types are not connected.
         client.send({
             "type": "error", "error": f"{message_type} is not available in stage 1",
         })

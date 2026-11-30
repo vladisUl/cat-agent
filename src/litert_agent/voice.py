@@ -175,6 +175,15 @@ def _run_core_voice_turn(user_text: str, piper_voice: Any) -> VoiceTurnResult:
                 print(f"CORE_BUSY: {item.get('owner', '')}")
                 return VoiceTurnResult()
 
+            if kind == "voice_chunk":
+                # Native Conversation emits assistant text directly, without
+                # the legacy ASK/REPLY or /work protocol.
+                visible = item.get("text", "")
+                if isinstance(visible, str) and visible:
+                    streamed_visible = True
+                    submit_speech(visible)
+                continue
+
             if kind == "model_event" and item.get("label") == "manager":
                 event = str(item.get("event", ""))
                 payload = str(item.get("payload", ""))
