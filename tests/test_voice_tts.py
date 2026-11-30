@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import importlib.util
 import time
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
+from litert_agent.voice_numbers import normalize_silero_numbers
 from litert_agent.voice_tts import (
     StreamingTTSPlayer,
     SileroVoice,
@@ -52,6 +54,45 @@ class NormalizeTtsTest(unittest.TestCase):
         self.assertEqual(player._queue.get_nowait(), "Первая часть")
         self.assertEqual(player._queue.get_nowait(), "вторая часть")
         self.assertTrue(player._queue.empty())
+
+
+@unittest.skipUnless(importlib.util.find_spec("num2words"), "Silero num2words dependency missing")
+class SileroNumberNormalizationTest(unittest.TestCase):
+    def test_sensor_values(self):
+        cases = {
+            "−5 °C": "минус пять градусов Цельсия",
+            "+1°C": "плюс один градус Цельсия",
+            "24,5 °C": "двадцать четыре целых пять десятых градуса Цельсия",
+            "-0.05 °C": "минус ноль целых пять сотых градуса Цельсия",
+            "21.1°C": "двадцать одна целая одна десятая градуса Цельсия",
+            "51%": "пятьдесят один процент",
+            "22 %": "двадцать два процента",
+            "11%": "одиннадцать процентов",
+            "100%": "сто процентов",
+            "0%": "ноль процентов",
+            "760 мм рт. ст.": "семьсот шестьдесят миллиметров ртутного столба.",
+            "1013 hPa": "одна тысяча тринадцать гектопаскалей",
+            "2 м/с": "два метра в секунду",
+            "400 ppm": "четыреста частей на миллион",
+            "Температура 2°, влажность 60%.": "Температура два градуса, влажность шестьдесят процентов.",
+            "24.5": "двадцать четыре целых пять десятых",
+            "Привет!": "Привет!",
+        }
+        for source, expected in cases.items():
+            with self.subTest(source=source):
+                self.assertEqual(normalize_silero_numbers(source), expected)
+
+    def test_silero_receives_words_not_digits(self):
+        torch = Mock()
+        torch.get_num_threads.return_value = 2
+        model = Mock()
+        model.apply_tts.side_effect = RuntimeError("stop after observing input")
+        voice = SileroVoice(model, torch, speaker="baya", sample_rate=24000, threads=2)
+        with self.assertRaisesRegex(RuntimeError, "stop after observing input"):
+            list(voice.synthesize("51%"))
+        model.apply_tts.assert_called_once_with(
+            text="пятьдесят один процент", speaker="baya", sample_rate=24000,
+        )
 
 
 class SileroVoiceTest(unittest.TestCase):

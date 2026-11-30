@@ -13,6 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+silero = ["num2words==0.5.14"]
 litert = ["litert-lm>=0.16"]
 notifications = ["firebase-admin"]
 mqtt-cache = ["paho-mqtt>=2.1,<3"]

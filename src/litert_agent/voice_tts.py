@@ -12,6 +12,8 @@ import threading
 import time
 from typing import Any
 
+from .voice_numbers import normalize_silero_numbers
+
 
 _TTS_STOP = object()
 TTS_TAIL_SILENCE_SECONDS = 0.50
@@ -123,6 +125,8 @@ class SileroVoice:
         # Only the Silero backend needs this dependency. Load the local,
         # trusted model package once, and discard one silent warmup result.
         import torch
+        # Fail at startup rather than silently dropping digits during speech.
+        import num2words  # noqa: F401
 
         model = torch.package.PackageImporter(str(path)).load_pickle("tts_models", "model")
         model.to(torch.device("cpu"))
@@ -139,7 +143,8 @@ class SileroVoice:
             torch.set_num_threads(self.threads)
         try:
             audio = self._model.apply_tts(
-                text=text, speaker=self.speaker, sample_rate=self.sample_rate,
+                text=normalize_silero_numbers(text), speaker=self.speaker,
+                sample_rate=self.sample_rate,
             )
             pcm = (audio.detach().clamp(-1, 1) * 32767).short().cpu().contiguous().numpy()
             raw = pcm.astype("<i2", copy=False).tobytes()

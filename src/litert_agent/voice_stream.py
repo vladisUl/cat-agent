@@ -6,7 +6,7 @@ import re
 _SENTENCE_END_RE = re.compile(
     r'(?:[!?…]+(?:["»”\)\]]+)?(?=\s|$)|\.(?:["»”\)\]]+)?(?=\s))'
 )
-_SOFT_BOUNDARY_RE = re.compile(r"[,;:—]")
+_SOFT_BOUNDARY_RE = re.compile(r"(?<!\d),|,(?!\d)|[;:—]")
 _SHORT_LEAD_RE = re.compile(
     r"^(?:шаг|пункт|этап)\s+[^.!?]{1,24}[.!?]$",
     re.IGNORECASE,
@@ -159,7 +159,9 @@ class TextFragmenter:
         window = self._buffer[:limit]
 
         soft_cut = -1
-        for match in _SOFT_BOUNDARY_RE.finditer(window):
+        for match in _SOFT_BOUNDARY_RE.finditer(self._buffer):
+            if match.end() > limit:
+                break
             if match.end() >= self._min_soft_chars:
                 soft_cut = match.end()
 

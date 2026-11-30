@@ -36,6 +36,12 @@ class TextFragmenterTest(unittest.TestCase):
         fragmenter = TextFragmenter()
         self.assertEqual(fragmenter.feed("Первая фраза. "), ["Первая фраза."])
 
+    def test_soft_cut_does_not_split_decimal_comma(self) -> None:
+        fragmenter = TextFragmenter(first_max_chars=16, min_soft_chars=5)
+        fragments = fragmenter.feed("Температура 24,5 °C")
+        fragments.extend(fragmenter.finish())
+        self.assertIn("24,5", " ".join(fragments))
+
     def test_tail_is_flushed_on_finish(self) -> None:
         fragmenter = TextFragmenter()
         self.assertEqual(fragmenter.feed("Короткий ответ без точки"), [])
