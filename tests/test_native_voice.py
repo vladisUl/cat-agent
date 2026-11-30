@@ -83,6 +83,12 @@ class NativeVoiceManagerTests(unittest.TestCase):
         self.assertTrue(self.chat.clones[0].closed)
         self.assertEqual(self.voice("three")[:2], ("three", False))
 
+    def test_long_voice_chat_command(self):
+        self.assertTrue(self.voice("Начало чата.")[1])
+        self.assertEqual(self.voice("one")[:2], ("one", True))
+        self.assertEqual(self.voice("two")[:2], ("one/two", True))
+        self.assertFalse(self.voice("Конец чата")[1])
+
     def test_inactive_voice_discards_chat(self):
         self.voice("чат")
         self.voice("one")

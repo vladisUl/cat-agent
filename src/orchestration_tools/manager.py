@@ -86,8 +86,8 @@ class NativeManager:
         if not is_session_active():
             self.reset_voice()
             return ManagerTurn("silent"), False
-        command = text.strip().casefold().rstrip(".!?").strip()
-        if command == "чат":
+        command = text.strip().casefold().rstrip(".!?…").strip()
+        if command in {"чат", "начало чата"}:
             self._voice_chat_open = True
             return ManagerTurn("reply", "Чат открыт."), True
         if command == "конец чата":
